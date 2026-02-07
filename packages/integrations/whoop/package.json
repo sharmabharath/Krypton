@@ -1,0 +1,14 @@
+{
+    "name": "@krypton/whoop",
+    "version": "0.0.1",
+    "main": "./src/index.ts",
+    "types": "./src/index.ts",
+    "dependencies": {
+        "@krypton/core": "workspace:*",
+        "date-fns": "^3.3.1"
+    },
+    "devDependencies": {
+        "typescript": "^5.0.0",
+        "@types/node": "^20.0.0"
+    }
+}

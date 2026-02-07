@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KRYPTON</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 50%, #0d0d1a 100%);
+            min-height: 100vh;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 24px;
+        }
+
+        .glass-hover:hover {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.15);
+            transform: translateY(-2px);
+            cursor: pointer;
+        }
+
+        .recovery-ring {
+            stroke-dasharray: 440;
+            stroke-dashoffset: 440;
+            transition: stroke-dashoffset 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .modal {
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .modal.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body class="text-white p-6 md:p-10">
+
+    <!-- Header -->
+    <header class="flex justify-between items-center mb-8">
+        <div class="flex items-center gap-3">
+            <div id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400 pulse"></div>
+            <h1 class="text-xl font-medium tracking-tight">KRYPTON</h1>
+        </div>
+        <div id="clock" class="text-white/40 text-sm font-light"></div>
+    </header>
+
+    <!-- Main Grid -->
+    <main class="grid grid-cols-12 gap-6 max-w-7xl mx-auto">
+
+        <!-- WHOOP Card (Clickable) -->
+        <div id="whoop-card" onclick="openWhoopModal()"
+            class="col-span-12 md:col-span-4 glass glass-hover p-8 transition-all duration-300">
+            <div class="flex justify-between items-start mb-6">
+                <div>
+                    <span class="text-xs text-white/40 uppercase tracking-wider">Whoop</span>
+                    <div id="whoop-status" class="text-xs text-white/20 mt-1"></div>
+                </div>
+                <button id="connect-btn" onclick="event.stopPropagation(); connectWhoop()"
+                    class="px-3 py-1 text-xs bg-emerald-500/20 text-emerald-400 rounded-lg border border-emerald-500/30 hover:bg-emerald-500/30 transition hidden">
+                    Connect
+                </button>
+            </div>
+
+            <div class="flex items-center gap-6">
+                <div class="relative w-24 h-24">
+                    <svg class="w-full h-full transform -rotate-90" viewBox="0 0 160 160">
+                        <circle cx="80" cy="80" r="70" stroke="rgba(255,255,255,0.05)" stroke-width="8"
+                            fill="transparent" />
+                        <circle id="recovery-ring" cx="80" cy="80" r="70" stroke="url(#grad)" stroke-width="8"
+                            fill="transparent" stroke-linecap="round" class="recovery-ring" />
+                        <defs>
+                            <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#10b981" />
+                                <stop offset="100%" stop-color="#06b6d4" />
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <div class="absolute inset-0 flex items-center justify-center">
+                        <span id="recovery-val" class="text-2xl font-light">0</span>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <div class="flex gap-4 text-sm">
+                        <span class="text-white/40">HRV</span>
+                        <span id="hrv-val" class="text-white/70">0 ms</span>
+                    </div>
+                    <div class="flex gap-4 text-sm">
+                        <span class="text-white/40">RHR</span>
+                        <span id="rhr-val" class="text-white/70">0 bpm</span>
+                    </div>
+                </div>
+            </div>
+            <div class="text-xs text-white/20 mt-4 text-right">Click for details →</div>
+        </div>
+
+        <!-- Nutrition Card -->
+        <div class="col-span-12 md:col-span-5 glass p-8">
+            <div class="flex justify-between items-start mb-4">
+                <div>
+                    <span class="text-xs text-white/40 uppercase tracking-wider">Nutrition</span>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <span id="cal-current" class="text-3xl font-light">0</span>
+                        <span class="text-white/30 text-sm">/ 2000 kcal</span>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <span class="text-white/30 text-xs">Protein</span>
+                    <div id="protein-val" class="text-lg font-light">0<span class="text-white/30 text-sm">g</span></div>
+                </div>
+            </div>
+            <div class="w-full h-1 bg-white/5 rounded-full mb-4">
+                <div id="cal-progress"
+                    class="h-full bg-gradient-to-r from-indigo-400 to-purple-400 rounded-full transition-all duration-700"
+                    style="width: 0%"></div>
+            </div>
+            <div id="food-list" class="space-y-2 max-h-48 overflow-y-auto">
+                <div class="text-white/20 text-sm text-center py-4">No meals today</div>
+            </div>
+        </div>
+
+        <!-- Career Card -->
+        <div class="col-span-12 md:col-span-3 glass p-8">
+            <span class="text-xs text-white/40 uppercase tracking-wider">Career</span>
+            <div class="mt-6 mb-8">
+                <div class="flex justify-between text-sm mb-2">
+                    <span class="text-white/50">Study Hours</span>
+                    <span id="study-hours" class="font-light">0</span>
+                </div>
+                <div class="w-full h-1 bg-white/5 rounded-full">
+                    <div id="study-progress"
+                        class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 rounded-full transition-all"
+                        style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="glass p-6 text-center" style="background: rgba(255,255,255,0.02)">
+                <span class="text-white/30 text-xs uppercase tracking-wider block mb-1">Applications</span>
+                <span id="app-count"
+                    class="text-4xl font-light bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">0</span>
+            </div>
+        </div>
+
+        <!-- Log -->
+        <div class="col-span-12 glass p-4 flex items-center gap-4">
+            <div class="w-1.5 h-1.5 rounded-full bg-emerald-400"></div>
+            <div id="log" class="text-xs text-white/30 flex gap-4 overflow-x-auto"><span>> Ready</span></div>
+        </div>
+    </main>
+
+    <!-- WHOOP Modal -->
+    <div id="whoop-modal"
+        class="modal fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-6">
+        <div class="glass p-10 max-w-lg w-full relative">
+            <button onclick="closeWhoopModal()"
+                class="absolute top-4 right-4 text-white/30 hover:text-white text-xl">×</button>
+
+            <h2 class="text-lg font-medium mb-8">Whoop Recovery</h2>
+
+            <div class="flex justify-center mb-8">
+                <div class="relative w-40 h-40">
+                    <svg class="w-full h-full transform -rotate-90" viewBox="0 0 160 160">
+                        <circle cx="80" cy="80" r="70" stroke="rgba(255,255,255,0.05)" stroke-width="6"
+                            fill="transparent" />
+                        <circle id="modal-ring" cx="80" cy="80" r="70" stroke="url(#grad2)" stroke-width="6"
+                            fill="transparent" stroke-linecap="round" class="recovery-ring" />
+                        <defs>
+                            <linearGradient id="grad2" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#10b981" />
+                                <stop offset="100%" stop-color="#06b6d4" />
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                        <span id="modal-recovery" class="text-5xl font-light">0</span>
+                        <span class="text-white/30 text-xs mt-1">Recovery %</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-4 mb-8">
+                <div class="text-center p-4 bg-white/[0.02] rounded-xl">
+                    <span id="modal-hrv" class="text-2xl font-light text-cyan-400">0</span>
+                    <span class="text-white/30 text-xs block mt-1">HRV ms</span>
+                </div>
+                <div class="text-center p-4 bg-white/[0.02] rounded-xl">
+                    <span id="modal-rhr" class="text-2xl font-light text-rose-400">0</span>
+                    <span class="text-white/30 text-xs block mt-1">RHR bpm</span>
+                </div>
+                <div class="text-center p-4 bg-white/[0.02] rounded-xl">
+                    <span id="modal-sleep" class="text-2xl font-light text-purple-400">0</span>
+                    <span class="text-white/30 text-xs block mt-1">Sleep %</span>
+                </div>
+            </div>
+
+            <div class="flex gap-4">
+                <button onclick="syncWhoop()"
+                    class="flex-1 py-3 bg-white/5 hover:bg-white/10 rounded-xl text-sm text-white/60 hover:text-white transition">
+                    ↻ Sync Now
+                </button>
+                <button id="modal-connect" onclick="connectWhoop()"
+                    class="flex-1 py-3 bg-emerald-500/20 hover:bg-emerald-500/30 rounded-xl text-sm text-emerald-400 border border-emerald-500/20 transition hidden">
+                    Connect Whoop
+                </button>
+            </div>
+
+            <div id="modal-status" class="text-center text-white/20 text-xs mt-4"></div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let whoopData = { recovery: 0, hrv: 0, rhr: 0, sleep: 0 };
+
+        // Clock
+        setInterval(() => document.getElementById('clock').textContent = new Date().toLocaleTimeString(), 1000);
+
+        // Log
+        const log = msg => {
+            const el = document.createElement('span');
+            el.textContent = '> ' + msg;
+            document.getElementById('log').prepend(el);
+            if (document.getElementById('log').children.length > 8) document.getElementById('log').lastChild.remove();
+        };
+
+        socket.on('connect', () => log('Connected'));
+        socket.on('update', data => {
+            log('Synced');
+            updateDashboard(data);
+        });
+
+        function updateDashboard(data) {
+            // Whoop
+            if (data.whoop) {
+                whoopData = data.whoop;
+                const r = data.whoop.recovery || 0;
+                document.getElementById('recovery-val').textContent = r;
+                document.getElementById('recovery-ring').style.strokeDashoffset = 440 - (440 * r / 100);
+                document.getElementById('hrv-val').textContent = (data.whoop.hrv || 0) + ' ms';
+                document.getElementById('rhr-val').textContent = (data.whoop.rhr || 0) + ' bpm';
+                updateModal(data.whoop);
+            }
+
+            // Nutrition
+            if (data.nutrition) {
+                document.getElementById('cal-current').textContent = data.nutrition.daily_cals || 0;
+                document.getElementById('protein-val').innerHTML = (data.nutrition.daily_protein || 0) + '<span class="text-white/30 text-sm">g</span>';
+                document.getElementById('cal-progress').style.width = Math.min((data.nutrition.daily_cals / 2000) * 100, 100) + '%';
+
+                const list = document.getElementById('food-list');
+                if (data.nutrition.log?.length) {
+                    list.innerHTML = '';
+                    [...data.nutrition.log].reverse().slice(0, 5).forEach(item => {
+                        const el = document.createElement('div');
+                        el.className = 'flex justify-between py-2 px-3 rounded-lg hover:bg-white/[0.02] transition';
+                        el.innerHTML = `<span class="text-white/60 text-sm">${item.food}</span><span class="text-white/30 text-sm">${item.cals} kcal</span>`;
+                        list.appendChild(el);
+                    });
+                }
+            }
+
+            // Career
+            if (data.career) {
+                document.getElementById('study-hours').textContent = data.career.study_hours || 0;
+                document.getElementById('study-progress').style.width = Math.min((data.career.study_hours / 100) * 100, 100) + '%';
+                document.getElementById('app-count').textContent = data.career.applications || 0;
+            }
+        }
+
+        function updateModal(w) {
+            document.getElementById('modal-recovery').textContent = w.recovery || 0;
+            document.getElementById('modal-ring').style.strokeDashoffset = 440 - (440 * (w.recovery || 0) / 100);
+            document.getElementById('modal-hrv').textContent = Math.round(w.hrv || 0);
+            document.getElementById('modal-rhr').textContent = Math.round(w.rhr || 0);
+            document.getElementById('modal-sleep').textContent = Math.round(w.sleep || 0);
+        }
+
+        function openWhoopModal() {
+            document.getElementById('whoop-modal').classList.add('active');
+            updateModal(whoopData);
+        }
+
+        function closeWhoopModal() {
+            document.getElementById('whoop-modal').classList.remove('active');
+        }
+
+        function connectWhoop() {
+            window.location.href = '/auth/whoop';
+        }
+
+        async function syncWhoop() {
+            document.getElementById('modal-status').textContent = 'Syncing...';
+            try {
+                const res = await fetch('/api/whoop/sync', { method: 'POST' });
+                const data = await res.json();
+                document.getElementById('modal-status').textContent = data.error || 'Synced!';
+            } catch {
+                document.getElementById('modal-status').textContent = 'Failed';
+            }
+        }
+
+        // Check auth on load
+        fetch('/api/whoop/status').then(r => r.json()).then(data => {
+            if (!data.authorized) {
+                document.getElementById('connect-btn').classList.remove('hidden');
+                document.getElementById('modal-connect').classList.remove('hidden');
+                document.getElementById('whoop-status').textContent = 'Not connected';
+            } else {
+                document.getElementById('whoop-status').textContent = 'Connected';
+            }
+            if (data.data) updateModal(data.data);
+        });
+
+        // URL params
+        const params = new URLSearchParams(location.search);
+        if (params.get('whoop') === 'connected') log('Whoop connected!');
+        if (params.get('error')) log('Error: ' + params.get('error'));
+
+        // Close modal on escape
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeWhoopModal(); });
+    </script>
+</body>
+
+</html>

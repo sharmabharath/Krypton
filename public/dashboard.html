@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WHOOP Monitor</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/socket.io/socket.io.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 50%, #0d0d1a 100%);
+            min-height: 100vh;
+        }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 24px;
+        }
+
+        .recovery-ring {
+            stroke-dasharray: 440;
+            stroke-dashoffset: 440;
+            transition: stroke-dashoffset 1.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+
+            0%,
+            100% {
+                opacity: 1;
+            }
+
+            50% {
+                opacity: 0.4;
+            }
+        }
+    </style>
+</head>
+
+<body class="text-white p-8 flex items-center justify-center">
+
+    <div class="max-w-2xl w-full">
+        <!-- Header -->
+        <div class="flex justify-between items-center mb-10">
+            <div class="flex items-center gap-3">
+                <div id="status-dot" class="w-2 h-2 rounded-full bg-red-400"></div>
+                <span class="text-white/40 text-sm uppercase tracking-wider">Whoop Monitor</span>
+            </div>
+            <span id="last-updated" class="text-white/20 text-xs">Awaiting data...</span>
+        </div>
+
+        <!-- Main Card -->
+        <div class="glass p-10">
+            <!-- Recovery Ring -->
+            <div class="flex justify-center mb-10">
+                <div class="relative w-52 h-52">
+                    <svg class="w-full h-full transform -rotate-90" viewBox="0 0 160 160">
+                        <circle cx="80" cy="80" r="70" stroke="rgba(255,255,255,0.05)" stroke-width="6"
+                            fill="transparent" />
+                        <circle id="recovery-ring" cx="80" cy="80" r="70" stroke="url(#grad)" stroke-width="6"
+                            fill="transparent" stroke-linecap="round" class="recovery-ring" />
+                        <defs>
+                            <linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#10b981" />
+                                <stop offset="100%" stop-color="#06b6d4" />
+                            </linearGradient>
+                        </defs>
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                        <span id="recovery-value" class="text-6xl font-extralight">0</span>
+                        <span class="text-white/30 text-xs uppercase tracking-widest mt-1">Recovery %</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-2 gap-6">
+                <div class="text-center p-6 bg-white/[0.02] rounded-2xl">
+                    <span id="hrv-value" class="text-4xl font-light text-cyan-400">0</span>
+                    <span class="text-white/30 text-sm block mt-1">HRV (ms)</span>
+                </div>
+                <div class="text-center p-6 bg-white/[0.02] rounded-2xl">
+                    <span id="rhr-value" class="text-4xl font-light text-rose-400">0</span>
+                    <span class="text-white/30 text-sm block mt-1">Resting HR</span>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="flex gap-4 mt-8">
+                <button onclick="syncWhoop()"
+                    class="flex-1 py-3 px-6 bg-white/5 hover:bg-white/10 rounded-xl text-sm text-white/60 hover:text-white transition">
+                    ↻ Sync Data
+                </button>
+                <button onclick="location.href='/auth'"
+                    class="flex-1 py-3 px-6 bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 hover:from-emerald-500/30 hover:to-cyan-500/30 rounded-xl text-sm text-emerald-400 transition border border-emerald-500/20">
+                    Connect Whoop
+                </button>
+            </div>
+        </div>
+
+        <!-- Status -->
+        <div id="status-message" class="text-center text-white/20 text-xs mt-6"></div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        socket.on('connect', () => {
+            document.getElementById('status-dot').className = 'w-2 h-2 rounded-full bg-emerald-400 pulse';
+        });
+
+        socket.on('disconnect', () => {
+            document.getElementById('status-dot').className = 'w-2 h-2 rounded-full bg-red-400';
+        });
+
+        socket.on('whoop_data', (data) => {
+            updateDashboard(data);
+        });
+
+        function updateDashboard(data) {
+            const recovery = data.recovery || 0;
+            document.getElementById('recovery-value').textContent = recovery;
+            document.getElementById('hrv-value').textContent = Math.round(data.hrv || 0);
+            document.getElementById('rhr-value').textContent = Math.round(data.rhr || 0);
+
+            // Animate ring
+            const offset = 440 - (440 * recovery / 100);
+            document.getElementById('recovery-ring').style.strokeDashoffset = offset;
+
+            if (data.lastUpdated) {
+                document.getElementById('last-updated').textContent = 'Updated: ' + new Date(data.lastUpdated).toLocaleTimeString();
+            }
+        }
+
+        async function syncWhoop() {
+            document.getElementById('status-message').textContent = 'Syncing...';
+            try {
+                const res = await fetch('/api/sync');
+                const data = await res.json();
+                if (data.error) {
+                    document.getElementById('status-message').textContent = data.error;
+                } else {
+                    document.getElementById('status-message').textContent = 'Synced!';
+                }
+            } catch (e) {
+                document.getElementById('status-message').textContent = 'Sync failed';
+            }
+        }
+
+        // Check auth status on load
+        fetch('/api/status').then(r => r.json()).then(data => {
+            if (!data.authorized) {
+                document.getElementById('status-message').textContent = 'Click "Connect Whoop" to authorize';
+            }
+        });
+    </script>
+</body>
+
+</html>
