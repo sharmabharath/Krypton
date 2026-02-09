@@ -115,17 +115,23 @@ export class WhoopProvider implements IntegrationProvider {
         }
 
         try {
-            const data = await this.client.getRecovery();
-            const score = data.records?.[0]?.score?.recovery_score || 0;
+            const [recoveryData, cycleData] = await Promise.all([
+                this.client.getRecovery(1),
+                this.client.getCycles(1)
+            ]);
+
+            const recovery = recoveryData.records?.[0]?.score?.recovery_score || 0;
+            const strain = cycleData.records?.[0]?.score?.strain || 0;
+            const prevStrain = cycleData.records?.[1]?.score?.strain || 0;
 
             return {
                 id: 'physical_readiness',
                 domain: 'physical',
-                value: score,
-                unit: '%',
-                status: this.getStatusForScore(score),
-                trend: 'stable',
-                timestamp: data.records?.[0]?.created_at || new Date().toISOString()
+                value: `R${recovery} S${strain.toFixed(1)}`,
+                unit: 'Readiness',
+                status: this.getStatusForScore(recovery),
+                trend: strain > prevStrain ? 'up' : 'stable',
+                timestamp: recoveryData.records?.[0]?.created_at || new Date().toISOString()
             };
         } catch (e: any) {
             console.error(e);

@@ -2,6 +2,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const fs = require('fs');
 const path = require('path');
 const open = require('open');
+const crypto = require('crypto');
 const db = require('./services/db');
 const gemini = require('./services/gemini');
 const whoop = require('./whoop');
@@ -22,44 +23,66 @@ module.exports = (io) => {
 
     console.log("🤖 Krypton Bot is Online...");
 
-    // --- Photo Handler (Food Tracking) ---
+    // --- Photo Handler (The Secure Pipe) ---
     bot.on('photo', async (msg) => {
         const chatId = msg.chat.id;
-        const photoId = msg.photo[msg.photo.length - 1].file_id; // Get highest res
-
-        bot.sendMessage(chatId, "👀 Analyzing food...");
+        console.log(`📥 Incoming photo from chat ${chatId}`);
 
         try {
-            const downloadPath = await bot.downloadFile(photoId, './temp');
-            const imageBuffer = fs.readFileSync(downloadPath);
+            bot.sendMessage(chatId, "👀 Digesting your signal...");
 
-            // Analyze with Gemini
-            const analysis = await gemini.analyzeFood(imageBuffer);
+            // 1. Resolve Real Image URL
+            const fileId = msg.photo[msg.photo.length - 1].file_id;
+            const imageUrl = await bot.getFileLink(fileId);
 
-            // Clean up temp file
-            fs.unlinkSync(downloadPath);
+            // 2. Construct Stateless Payload
+            const payload = {
+                source: 'telegram',
+                telegramChatId: chatId,
+                timestamp: new Date(msg.date * 1000).toISOString(),
+                content: {
+                    type: 'meal',
+                    text: msg.caption || null,
+                    imageUrl: imageUrl
+                },
+                sourceMetadata: {
+                    messageId: msg.message_id
+                }
+            };
 
-            if (analysis) {
-                // Save to DB
-                // analysis should be { name, calories, protein }
-                db.addLog('nutrition', {
-                    food: analysis.name,
-                    cals: analysis.calories,
-                    protein: analysis.protein,
-                    time: new Date().toISOString()
-                });
+            // 3. Sign Payload
+            const SIGNING_SECRET = process.env.INGESTION_SIGNING_SECRET || 'dev_secret';
+            const signature = crypto
+                .createHmac('sha256', SIGNING_SECRET)
+                .update(JSON.stringify(payload))
+                .digest('hex');
 
-                // Emit realtime update
-                io.emit('update', db.read());
+            // 4. Forward to Next.js Core
+            const coreUrl = 'http://localhost:3001/api/ingest/nutrition';
+            const res = await fetch(coreUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Krypton-Signature': signature
+                },
+                body: JSON.stringify(payload)
+            });
 
-                bot.sendMessage(chatId, `🍽️ Logged: ${analysis.name} (${analysis.calories} kcal, ${analysis.protein}g protein)`);
+            if (res.ok) {
+                const result = await res.json();
+                const calories = result.event?.macros?.calories;
+                if (calories) {
+                    bot.sendMessage(chatId, `� Logged: ${result.event?.content?.name}. (~${calories} kcal)`);
+                } else {
+                    bot.sendMessage(chatId, "✅ Signal received by Krypton Core.");
+                }
             } else {
-                bot.sendMessage(chatId, "❌ Failed to analyze image.");
+                console.error(`[BOT ERROR] Core rejected payload: ${await res.text()}`);
+                bot.sendMessage(chatId, "⚠️ Core rejected data.");
             }
-
         } catch (error) {
             console.error("Bot Photo Error:", error);
-            bot.sendMessage(chatId, "⚠️ Error processing image.");
+            bot.sendMessage(chatId, "⚠️ Error communicating with Krypton Core.");
         }
     });
 

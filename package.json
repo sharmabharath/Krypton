@@ -4,7 +4,9 @@
     "description": "Project Krypton - Local Mission Control",
     "main": "server.js",
     "scripts": {
-        "start": "node server.js"
+        "dev": "pnpm --filter dashboard dev",
+        "dev:bot": "node scripts/dev_bot.js",
+        "start": "pnpm --filter dashboard start"
     },
     "dependencies": {
         "@google/generative-ai": "^0.1.3",

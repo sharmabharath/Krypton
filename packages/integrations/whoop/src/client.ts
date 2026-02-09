@@ -110,6 +110,22 @@ export class WhoopClient {
         return this.apiRequest<any>('/v2/cycle', { limit: limit.toString() });
     }
 
+    async getStress(limit: number = 1) {
+        return this.apiRequest<{ records: any[] }>('/v2/activity/stress', { limit: limit.toString() });
+    }
+
+    async getProfile() {
+        return this.apiRequest<any>('/v1/user/profile/basic');
+    }
+
+    async getWorkouts(limit: number = 1) {
+        return this.apiRequest<any>('/v2/activity/workout', { limit: limit.toString() });
+    }
+
+    async getWorkoutDetail(workoutId: number) {
+        return this.apiRequest<any>(`/v2/activity/workout/${workoutId}`);
+    }
+
     /**
      * Fetches a 14-day history for all core signals.
      */
